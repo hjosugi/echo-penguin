@@ -42,10 +42,12 @@ pub fn build_settings_page(
     preset_flow.set_column_spacing(8);
     preset_flow.set_row_spacing(8);
 
+    let btn_100h = Button::with_label("月100時間・最安（約$3〜$4.5/月）");
     let btn_free = Button::with_label("無料枠優先（Azure F0 + Gemini）");
     let btn_cheap = Button::with_label("最安実用 約$0.04/h（Groq + Azure翻訳）");
     let btn_openai = Button::with_label("OpenAI 統一（mini-transcribe + nano）");
     let btn_local = Button::with_label("ローカル完全無料（whisper.cpp + Ollama）");
+    preset_flow.insert(&btn_100h, -1);
     preset_flow.insert(&btn_free, -1);
     preset_flow.insert(&btn_cheap, -1);
     preset_flow.insert(&btn_openai, -1);
@@ -296,6 +298,12 @@ pub fn build_settings_page(
     azure_guard_check.set_active(cfg0.azure_free_tier_guard);
     cap_grid.attach(&azure_guard_check, 0, 5, 2, 1);
 
+    let auto_fallback_check = CheckButton::with_label(
+        "Azure無料枠の上限到達時に自動で最安エンジン（Groq / LLM翻訳）へリレーする",
+    );
+    auto_fallback_check.set_active(cfg0.auto_fallback_on_free_limit);
+    cap_grid.attach(&auto_fallback_check, 0, 6, 2, 1);
+
     cap_sec.append(&cap_grid);
     outer.append(&cap_sec);
 
@@ -372,6 +380,10 @@ pub fn build_settings_page(
         let llm_model_entry = llm_model_entry.clone();
         let llm_url_entry = llm_url_entry.clone();
         let azure_guard_check = azure_guard_check.clone();
+        let auto_fallback_check = auto_fallback_check.clone();
+        let sess_tok_spin = sess_tok_spin.clone();
+        let month_tok_spin = month_tok_spin.clone();
+        let month_cost_spin = month_cost_spin.clone();
         let save_msg = save_msg.clone();
 
         Rc::new(move |preset: CostPreset, label: &str| {
@@ -397,11 +409,16 @@ pub fn build_settings_page(
             llm_model_entry.set_text(&tmp.llm_model);
             llm_url_entry.set_text(&tmp.llm_custom_base_url);
             azure_guard_check.set_active(tmp.azure_free_tier_guard);
+            auto_fallback_check.set_active(tmp.auto_fallback_on_free_limit);
+            sess_tok_spin.set_value(tmp.session_max_tokens as f64);
+            month_tok_spin.set_value(tmp.monthly_max_tokens as f64);
+            month_cost_spin.set_value(tmp.monthly_max_cost_usd);
             save_msg.set_text(&format!("プリセット「{label}」を反映しました（「設定を保存」で確定）"));
         })
     };
 
     for (btn, preset, label) in [
+        (&btn_100h, CostPreset::HundredHoursMonthly, "月100時間・最安"),
         (&btn_free, CostPreset::FreeTierFirst, "無料枠優先"),
         (&btn_cheap, CostPreset::CheapestPractical, "最安実用"),
         (&btn_openai, CostPreset::OpenAiUnified, "OpenAI統一"),
@@ -486,6 +503,7 @@ pub fn build_settings_page(
                 cfg.cap_action = a;
             }
             cfg.azure_free_tier_guard = azure_guard_check.is_active();
+            cfg.auto_fallback_on_free_limit = auto_fallback_check.is_active();
 
             cfg.local_save_dir = local_dir_entry.text().trim().to_string();
             cfg.rclone_remote = rclone_remote_entry.text().trim().to_string();

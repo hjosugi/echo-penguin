@@ -221,6 +221,7 @@ impl CapAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CostPreset {
+    HundredHoursMonthly,
     FreeTierFirst,
     CheapestPractical,
     OpenAiUnified,
@@ -369,6 +370,7 @@ pub struct BudgetSnapshot {
     pub session_cost_usd: f64,
     pub monthly_tokens: u64,
     pub monthly_cost_usd: f64,
+    pub monthly_audio_secs: f64,
     pub monthly_azure_speech_secs: f64,
     pub monthly_azure_translator_chars: u64,
     pub session_max_tokens: u64,

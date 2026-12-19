@@ -30,13 +30,26 @@ GPU 非搭載のノート PC でも軽く動作し（WebView 不使用・待機�
 
 | プリセット | 音声認識 (STT) | 複数言語同時翻訳 | 要約用 LLM | 目安コスト |
 | :--- | :--- | :--- | :--- | :--- |
-| **無料枠優先** | Azure AI Speech (F0) | Azure AI Translator (F0) | Gemini 2.5 Flash-Lite | **$0**（Speech 月5h・Translator 月200万文字まで） |
+| **月100時間・最安** | Groq `whisper-large-v3-turbo`（10秒バッチ） | Azure Translator F0 → 超過時 LLM 自動リレー | Gemini 2.5 Flash-Lite | **約 $2.80〜$4.50 / 月** |
+| **無料枠優先** | Azure AI Speech (F0) → 超過時 Groq 等へ自動リレー | Azure AI Translator (F0) → 超過時 LLM 自動リレー | Gemini 2.5 Flash-Lite | **$0**（Speech 月5h・Translator 月200万文字まで） |
 | **最安実用** | Groq `whisper-large-v3-turbo`（10秒バッチ） | Azure AI Translator (F0) | Gemini 2.5 Flash-Lite | **約 $0.04 / 時間** |
 | **OpenAI 統一** | `gpt-4o-mini-transcribe` | LLM 一括 JSON (`gpt-4.1-nano`) | `gpt-4.1-nano` | **約 $0.18 / 時間** |
 | **ローカル完全無料** | `whisper.cpp` server | Ollama (`llama3.2` 等) | Ollama | **$0** |
 
-> **Bing の無料 API について**  
-> 昔の Bing Speech / Bing Translator API は現在 **Azure AI Speech** / **Azure AI Translator** に統合されています。どちらも **F0（Free）価格レベル** を選ぶことで、Speech は **月 5 時間無料**、Translator は **月 200 万文字無料** で継続利用できます。
+## 月 100 時間（6,000 分）使う場合のコスパ比較と推奨設定
+
+Otter.ai Business（6,000 分上限・多言語同時翻訳なし）は **$30 / 月** です。`echo-penguin` では VAD 無音除去＋Groq 10 秒バッチ＋Azure F0 無料枠からの自動リレーにより、同じ 100 時間でも大幅に安く運用できます。
+
+| 構成 | STT (100h) | 多言語同時翻訳 + 100回要約 | 月額目安 | 評価 |
+| :--- | :--- | :--- | :--- | :--- |
+| **1位: 月100時間・最安** (`Groq Turbo` + `Azure翻訳 F0` → `Gemini Flash-Lite` 自動リレー) | 約 $2.80〜$4.00 | 翻訳 $0〜$0.40 + 要約 約 $0.08 | **約 $2.80〜$4.50 / 月** | 精度・速度・価格のバランス最強 |
+| **2位: Gemini 2.5 Flash-Lite 一本化** | 約 $2.50〜$3.50（AI Studio 無料枠除く） | 約 $0.10〜$0.70 | **約 $2.60〜$4.20 / 月** | API キー 1 個だけで完結（最シンプル） |
+| **3位: OpenAI 統一** (`gpt-4o-mini-transcribe` + `gpt-4.1-nano`) | 約 $12〜$18 | 約 $0.50〜$1.00 | **約 $13〜$19 / 月** | 安定重視向け（Groq より割高） |
+| **4位: ローカル完全無料** (`whisper.cpp` + `Ollama`) | $0 | $0 | **$0** | GPU 非搭載 PC では遅延が大きめ |
+| 参考: **Otter.ai Business** | 6,000 分上限 | 多言語同時翻訳なし | **$30 / 月** | 約 7〜10 倍のコスト |
+
+> **Azure 無料枠（旧 Bing）の自動リレーについて**  
+> 昔の Bing Speech / Bing Translator API は現在 **Azure AI Speech** / **Azure AI Translator** に統合されており、**F0（Free）プラン** で Speech **月 5 時間無料**・Translator **月 200 万文字無料** が使えます。有料 S0/S1 に課金されると割高（Speech `$1.00/h`、Translator `$10/100万文字`）になるため、`v0.2.0` では F0 保護ガード到達時に自動で Groq / LLM 一括翻訳へリレーする仕組みを既定で有効にしています。
 
 ## ビルドと起動
 
@@ -45,9 +58,9 @@ GPU 非搭載のノート PC でも軽く動作し（WebView 不使用・待機�
 [GitHub Releases](https://github.com/hjosugi/echo-penguin/releases) から `echo-penguin-v*-x86_64-unknown-linux-gnu.tar.gz` を展開し、バイナリを `~/.local/bin/`、デスクトップエントリを `~/.local/share/applications/` に配置するとアプリ一覧から起動できます。
 
 ```sh
-tar -xzf echo-penguin-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
-install -Dm755 echo-penguin-v0.1.0-x86_64-unknown-linux-gnu/echo-penguin ~/.local/bin/echo-penguin
-install -Dm644 echo-penguin-v0.1.0-x86_64-unknown-linux-gnu/io.github.hjosugi.echo-penguin.desktop ~/.local/share/applications/io.github.hjosugi.echo-penguin.desktop
+tar -xzf echo-penguin-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+install -Dm755 echo-penguin-v0.2.0-x86_64-unknown-linux-gnu/echo-penguin ~/.local/bin/echo-penguin
+install -Dm644 echo-penguin-v0.2.0-x86_64-unknown-linux-gnu/io.github.hjosugi.echo-penguin.desktop ~/.local/share/applications/io.github.hjosugi.echo-penguin.desktop
 ```
 
 ### ソースからビルド

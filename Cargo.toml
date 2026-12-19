@@ -1,6 +1,6 @@
 [package]
 name = "echo-penguin"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "Lightweight native Linux real-time subtitle, multi-language translation, and meeting summary app built with Rust and GTK4/Libadwaita."

@@ -48,6 +48,7 @@ pub struct AppConfig {
     pub monthly_max_cost_usd: f64,
     pub summary_max_input_tokens: usize,
     pub azure_free_tier_guard: bool,
+    pub auto_fallback_on_free_limit: bool,
     pub cap_action: CapAction,
 
     // Storage & Google Drive (rclone)
@@ -101,11 +102,12 @@ impl Default for AppConfig {
             azure_translator_region: "japaneast".into(),
             custom_api_key: String::new(),
 
-            session_max_tokens: 50_000,
-            monthly_max_tokens: 500_000,
-            monthly_max_cost_usd: 3.0,
+            session_max_tokens: 100_000,
+            monthly_max_tokens: 4_000_000,
+            monthly_max_cost_usd: 6.0,
             summary_max_input_tokens: 12_000,
             azure_free_tier_guard: true,
+            auto_fallback_on_free_limit: true,
             cap_action: CapAction::StopLlmOnly,
 
             local_save_dir: default_save.to_string_lossy().into_owned(),
@@ -157,6 +159,19 @@ impl AppConfig {
 
     pub fn apply_preset(&mut self, preset: CostPreset) {
         match preset {
+            CostPreset::HundredHoursMonthly => {
+                self.stt_provider = SttKind::GroqWhisper;
+                self.stt_model = "whisper-large-v3-turbo".into();
+                self.chunk_mode = ChunkMode::GroqEconomical;
+                self.translate_provider = TranslateKind::AzureTranslator;
+                self.llm_provider = LlmKind::Gemini;
+                self.llm_model = "gemini-2.5-flash-lite".into();
+                self.azure_free_tier_guard = true;
+                self.auto_fallback_on_free_limit = true;
+                self.session_max_tokens = 100_000;
+                self.monthly_max_tokens = 4_000_000;
+                self.monthly_max_cost_usd = 6.0;
+            }
             CostPreset::FreeTierFirst => {
                 self.stt_provider = SttKind::AzureSpeech;
                 self.stt_model = SttKind::AzureSpeech.default_model().into();
@@ -165,6 +180,7 @@ impl AppConfig {
                 self.llm_provider = LlmKind::Gemini;
                 self.llm_model = "gemini-2.5-flash-lite".into();
                 self.azure_free_tier_guard = true;
+                self.auto_fallback_on_free_limit = true;
             }
             CostPreset::CheapestPractical => {
                 self.stt_provider = SttKind::GroqWhisper;
@@ -174,6 +190,7 @@ impl AppConfig {
                 self.llm_provider = LlmKind::Gemini;
                 self.llm_model = "gemini-2.5-flash-lite".into();
                 self.azure_free_tier_guard = true;
+                self.auto_fallback_on_free_limit = true;
             }
             CostPreset::OpenAiUnified => {
                 self.stt_provider = SttKind::OpenAiTranscribe;
@@ -193,6 +210,37 @@ impl AppConfig {
                 self.llm_model = "llama3.2".into();
                 self.llm_custom_base_url = "http://127.0.0.1:11434/v1".into();
             }
+        }
+    }
+
+    /// Chooses the cheapest configured fallback STT when Azure Speech F0 free quota is exhausted.
+    pub fn fallback_stt_provider(&self) -> Option<(SttKind, String)> {
+        if !self.auto_fallback_on_free_limit || self.stt_provider != SttKind::AzureSpeech {
+            return None;
+        }
+        if !self.effective_groq_key().is_empty() {
+            return Some((SttKind::GroqWhisper, "whisper-large-v3-turbo".into()));
+        }
+        if !self.effective_gemini_key().is_empty() {
+            return Some((SttKind::GeminiAudio, "gemini-2.5-flash-lite".into()));
+        }
+        if !self.effective_openai_key().is_empty() {
+            return Some((SttKind::OpenAiTranscribe, "gpt-4o-mini-transcribe".into()));
+        }
+        None
+    }
+
+    /// Checks whether LLM batch translation can take over when Azure Translator F0 hits its guard.
+    pub fn can_fallback_to_llm_translation(&self) -> bool {
+        if !self.auto_fallback_on_free_limit {
+            return false;
+        }
+        match self.llm_provider {
+            LlmKind::Gemini => !self.effective_gemini_key().is_empty(),
+            LlmKind::OpenAi => !self.effective_openai_key().is_empty(),
+            LlmKind::Anthropic => !self.effective_anthropic_key().is_empty(),
+            LlmKind::Groq => !self.effective_groq_key().is_empty(),
+            LlmKind::OpenAiCompatible => !self.llm_custom_base_url.trim().is_empty(),
         }
     }
 

@@ -267,6 +267,7 @@ impl UsageLedger {
             session_cost_usd: self.session_cost_usd,
             monthly_tokens: month.tokens,
             monthly_cost_usd: month.cost_usd,
+            monthly_audio_secs: month.audio_secs,
             monthly_azure_speech_secs: month.azure_speech_secs,
             monthly_azure_translator_chars: month.azure_translator_chars,
             session_max_tokens: config.session_max_tokens,
@@ -384,5 +385,43 @@ mod tests {
         let snap = ledger.snapshot(&cfg);
         assert!(snap.capped);
         assert_eq!(snap.state_label, "上限到達");
+    }
+
+    #[test]
+    fn hundred_hours_preset_and_free_tier_fallback_work() {
+        use crate::models::{ChunkMode, CostPreset, TranslateKind};
+
+        let mut cfg = AppConfig::default();
+        cfg.apply_preset(CostPreset::HundredHoursMonthly);
+        assert_eq!(cfg.stt_provider, SttKind::GroqWhisper);
+        assert_eq!(cfg.stt_model, "whisper-large-v3-turbo");
+        assert_eq!(cfg.chunk_mode, ChunkMode::GroqEconomical);
+        assert_eq!(cfg.translate_provider, TranslateKind::AzureTranslator);
+        assert_eq!(cfg.llm_provider, LlmKind::Gemini);
+        assert_eq!(cfg.llm_model, "gemini-2.5-flash-lite");
+        assert!(cfg.azure_free_tier_guard);
+        assert!(cfg.auto_fallback_on_free_limit);
+        assert_eq!(cfg.monthly_max_tokens, 4_000_000);
+        assert!((cfg.monthly_max_cost_usd - 6.0).abs() < 1e-9);
+
+        // Azure Speech fallback priority: Groq -> Gemini -> OpenAI
+        cfg.stt_provider = SttKind::AzureSpeech;
+        cfg.groq_api_key = String::new();
+        cfg.gemini_api_key = "test-gemini".into();
+        cfg.openai_api_key = "test-openai".into();
+        assert_eq!(
+            cfg.fallback_stt_provider(),
+            Some((SttKind::GeminiAudio, "gemini-2.5-flash-lite".into()))
+        );
+        cfg.groq_api_key = "test-groq".into();
+        assert_eq!(
+            cfg.fallback_stt_provider(),
+            Some((SttKind::GroqWhisper, "whisper-large-v3-turbo".into()))
+        );
+        assert!(cfg.can_fallback_to_llm_translation());
+
+        cfg.auto_fallback_on_free_limit = false;
+        assert_eq!(cfg.fallback_stt_provider(), None);
+        assert!(!cfg.can_fallback_to_llm_translation());
     }
 }

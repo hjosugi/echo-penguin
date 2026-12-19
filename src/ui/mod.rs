@@ -357,8 +357,9 @@ pub fn build_app(app: &adw::Application, demo_mode: bool) {
         let usage_label = usage_label.clone();
         Rc::new(move |snap: &BudgetSnapshot| {
             let mins = snap.session_audio_secs / 60.0;
+            let month_hours = snap.monthly_audio_secs / 3600.0;
             let text = format!(
-                "音声 {mins:.1}分 | トークン {} / {} | 概算 ${:.4} | 月間 ${:.3} / ${:.2} | 状態: {}",
+                "音声 {mins:.1}分 (月間 {month_hours:.1}h) | トークン {} / {} | 概算 ${:.4} | 月間 ${:.3} / ${:.2} | 状態: {}",
                 snap.session_tokens,
                 snap.session_max_tokens,
                 snap.session_cost_usd,
@@ -367,7 +368,7 @@ pub fn build_app(app: &adw::Application, demo_mode: bool) {
                 snap.state_label
             );
             let tooltip = format!(
-                "月間トークン: {} / {}\nAzure Speech F0 使用量: {:.1} / 290.0 分\nAzure Translator F0 使用量: {} / 1,950,000 文字",
+                "月間音声: {month_hours:.2} 時間\n月間トークン: {} / {}\nAzure Speech F0 使用量: {:.1} / 290.0 分\nAzure Translator F0 使用量: {} / 1,950,000 文字",
                 snap.monthly_tokens,
                 snap.monthly_max_tokens,
                 snap.monthly_azure_speech_secs / 60.0,

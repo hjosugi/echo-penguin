@@ -29,12 +29,15 @@ pub async fn run_pipeline(
 ) {
     let mut next_id = 1u64;
     let mut prev_line: Option<String> = None;
+    let mut stt_fallback_notified = false;
+    let mut tr_fallback_notified = false;
     let target_langs = config.normalized_target_langs();
 
     while let Some(chunk) = chunk_rx.recv().await {
         let dur_secs = chunk.duration_secs();
 
-        // Check STT budget / Azure F0 free-tier guard before calling provider.
+        // Check STT budget / Azure F0 free-tier guard (with optional automatic relay to cheapest STT).
+        let mut eff_stt_cfg = config.clone();
         let stt_decision = {
             let guard = ledger.lock().unwrap();
             match config.stt_provider {
@@ -46,30 +49,59 @@ pub async fn run_pipeline(
         };
 
         if let BudgetDecision::Blocked(msg) = stt_decision {
-            let _ = event_tx
-                .send(AppEvent::CapTriggered {
-                    message: msg,
-                    stop_recording: config.cap_action == CapAction::StopRecording,
-                })
-                .await;
-            continue;
-        }
-
-        let stt_res = match stt::transcribe_chunk(&client, &config, chunk.wav_bytes, chunk.avg_rms).await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = event_tx.send(AppEvent::Error(e.to_string())).await;
+            let mut relayed = false;
+            if config.stt_provider == SttKind::AzureSpeech {
+                if let Some((fb_kind, fb_model)) = config.fallback_stt_provider() {
+                    let fb_allowed = {
+                        let guard = ledger.lock().unwrap();
+                        if fb_kind == SttKind::GeminiAudio {
+                            guard.can_use_llm(&config, 150)
+                        } else {
+                            guard.can_use_paid_stt(&config)
+                        }
+                    };
+                    if fb_allowed == BudgetDecision::Allowed {
+                        eff_stt_cfg.stt_provider = fb_kind;
+                        eff_stt_cfg.stt_model = fb_model.clone();
+                        relayed = true;
+                        if !stt_fallback_notified {
+                            stt_fallback_notified = true;
+                            let _ = event_tx
+                                .send(AppEvent::Status(format!(
+                                    "[無料枠リレー] Azure Speech 無料枠上限のため {fb_kind:?} ({fb_model}) へ自動切替しました"
+                                )))
+                                .await;
+                        }
+                    }
+                }
+            }
+            if !relayed {
+                let _ = event_tx
+                    .send(AppEvent::CapTriggered {
+                        message: msg,
+                        stop_recording: config.cap_action == CapAction::StopRecording,
+                    })
+                    .await;
                 continue;
             }
-        };
+        }
 
-        // Record STT usage.
+        let stt_res =
+            match stt::transcribe_chunk(&client, &eff_stt_cfg, chunk.wav_bytes, chunk.avg_rms).await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = event_tx.send(AppEvent::Error(e.to_string())).await;
+                    continue;
+                }
+            };
+
+        // Record STT usage against the provider that actually processed the chunk.
         let snap = {
             let mut guard = ledger.lock().unwrap();
             guard.record_stt(
-                config.stt_provider,
-                &config.stt_model,
+                eff_stt_cfg.stt_provider,
+                &eff_stt_cfg.stt_model,
                 dur_secs,
                 stt_res.gemini_input_tokens,
                 stt_res.gemini_output_tokens,
@@ -133,13 +165,57 @@ pub async fn run_pipeline(
                             }
                         }
                         BudgetDecision::Blocked(msg) => {
-                            let _ = event_tx
-                                .send(AppEvent::CapTriggered {
-                                    message: msg,
-                                    stop_recording: false,
-                                })
-                                .await;
-                            BTreeMap::new()
+                            let est_tokens = llm::estimate_tokens(&text).saturating_add(120);
+                            let can_relay = config.can_fallback_to_llm_translation()
+                                && ledger.lock().unwrap().can_use_llm(&config, est_tokens)
+                                    == BudgetDecision::Allowed;
+                            if can_relay {
+                                if !tr_fallback_notified {
+                                    tr_fallback_notified = true;
+                                    let _ = event_tx
+                                        .send(AppEvent::Status(
+                                            "[無料枠リレー] Azure翻訳 無料枠(195万文字)到達のため LLM一括翻訳へ自動切替しました"
+                                                .into(),
+                                        ))
+                                        .await;
+                                }
+                                match translate::translate_llm_batch(
+                                    &client,
+                                    &config,
+                                    prev_line.as_deref(),
+                                    &text,
+                                    &target_langs,
+                                )
+                                .await
+                                {
+                                    Ok((map, resp)) => {
+                                        let snap = {
+                                            let mut guard = ledger.lock().unwrap();
+                                            guard.record_llm(
+                                                config.llm_provider,
+                                                &config.llm_model,
+                                                resp.input_tokens,
+                                                resp.output_tokens,
+                                            );
+                                            guard.snapshot(&config)
+                                        };
+                                        let _ = event_tx.send(AppEvent::BudgetUpdated(snap)).await;
+                                        map
+                                    }
+                                    Err(e) => {
+                                        let _ = event_tx.send(AppEvent::Error(e.to_string())).await;
+                                        BTreeMap::new()
+                                    }
+                                }
+                            } else {
+                                let _ = event_tx
+                                    .send(AppEvent::CapTriggered {
+                                        message: msg,
+                                        stop_recording: false,
+                                    })
+                                    .await;
+                                BTreeMap::new()
+                            }
                         }
                     }
                 }
