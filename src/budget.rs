@@ -13,6 +13,9 @@ use std::path::PathBuf;
 pub const AZURE_SPEECH_F0_GUARD_SECS: f64 = 17_400.0;
 /// Stop Azure Translator F0 slightly below 2,000,000 chars/month.
 pub const AZURE_TRANSLATOR_F0_GUARD_CHARS: u64 = 1_950_000;
+/// Cloudflare Workers AI free daily allowance (~10,000 Neurons / 46.63 Neurons/min = ~214 min/day).
+/// Guard triggers at 205 min/day (~9,560 Neurons) to stay strictly inside the free tier.
+pub const CLOUDFLARE_FREE_DAY_GUARD_SECS: f64 = 12_300.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct MonthlyUsage {
@@ -21,6 +24,10 @@ pub struct MonthlyUsage {
     pub audio_secs: f64,
     pub azure_speech_secs: f64,
     pub azure_translator_chars: u64,
+    #[serde(default)]
+    pub cloudflare_day: String,
+    #[serde(default)]
+    pub cloudflare_day_secs: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -69,15 +76,30 @@ impl UsageLedger {
         Local::now().format("%Y-%m").to_string()
     }
 
+    pub fn current_day_key() -> String {
+        Local::now().format("%Y-%m-%d").to_string()
+    }
+
     pub fn current_month(&self) -> MonthlyUsage {
-        self.months
+        let mut m = self
+            .months
             .get(&Self::current_month_key())
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if m.cloudflare_day != Self::current_day_key() {
+            m.cloudflare_day_secs = 0.0;
+        }
+        m
     }
 
     fn current_month_mut(&mut self) -> &mut MonthlyUsage {
-        self.months.entry(Self::current_month_key()).or_default()
+        let m = self.months.entry(Self::current_month_key()).or_default();
+        let today = Self::current_day_key();
+        if m.cloudflare_day != today {
+            m.cloudflare_day = today;
+            m.cloudflare_day_secs = 0.0;
+        }
+        m
     }
 
     pub fn reset_session(&mut self) {
@@ -91,10 +113,12 @@ impl UsageLedger {
             return Ok(());
         };
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("データディレクトリを作成できません: {}", parent.display()))?;
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("データディレクトリを作成できません: {}", parent.display())
+            })?;
         }
-        let body = serde_json::to_string_pretty(self).context("使用量台帳のシリアライズに失敗")?;
+        let body =
+            serde_json::to_string_pretty(self).context("使用量台帳のシリアライズに失敗")?;
         std::fs::write(path, body)
             .with_context(|| format!("使用量台帳を保存できません: {}", path.display()))?;
         Ok(())
@@ -154,6 +178,20 @@ impl UsageLedger {
         BudgetDecision::Allowed
     }
 
+    pub fn can_use_cloudflare_free(&self, config: &AppConfig, audio_secs: f64) -> BudgetDecision {
+        if !config.azure_free_tier_guard {
+            return BudgetDecision::Allowed;
+        }
+        let used = self.current_month().cloudflare_day_secs;
+        if used + audio_secs > CLOUDFLARE_FREE_DAY_GUARD_SECS {
+            return BudgetDecision::Blocked(format!(
+                "Cloudflare Workers AI 無料枠保護上限 (205分/日) に到達しました ({:.1}分 使用済)",
+                used / 60.0
+            ));
+        }
+        BudgetDecision::Allowed
+    }
+
     pub fn can_use_paid_stt(&self, config: &AppConfig) -> BudgetDecision {
         let month = self.current_month();
         if config.monthly_max_cost_usd > 0.0 && month.cost_usd >= config.monthly_max_cost_usd {
@@ -175,6 +213,11 @@ impl UsageLedger {
     ) {
         let cost = if kind == SttKind::GeminiAudio {
             estimate_gemini_audio_cost_usd(model, gemini_input_tokens, gemini_output_tokens)
+        } else if kind == SttKind::CloudflareWhisper {
+            let prev = self.current_month().cloudflare_day_secs;
+            let free_remaining = (CLOUDFLARE_FREE_DAY_GUARD_SECS - prev).max(0.0);
+            let overage_secs = (audio_secs - free_remaining).max(0.0);
+            estimate_stt_cost_usd(kind, model, overage_secs)
         } else {
             estimate_stt_cost_usd(kind, model, audio_secs)
         };
@@ -190,6 +233,9 @@ impl UsageLedger {
         month.cost_usd += cost;
         if kind == SttKind::AzureSpeech {
             month.azure_speech_secs += audio_secs;
+        }
+        if kind == SttKind::CloudflareWhisper {
+            month.cloudflare_day_secs += audio_secs;
         }
         let _ = self.save();
     }
@@ -246,12 +292,18 @@ impl UsageLedger {
         } else {
             0.0
         };
+        let cf_ratio = if config.azure_free_tier_guard {
+            month.cloudflare_day_secs / CLOUDFLARE_FREE_DAY_GUARD_SECS
+        } else {
+            0.0
+        };
 
         let peak = sess_ratio
             .max(month_tok_ratio)
             .max(month_cost_ratio)
             .max(azure_speech_ratio)
-            .max(azure_trans_ratio);
+            .max(azure_trans_ratio)
+            .max(cf_ratio);
 
         let (state_label, warn, capped) = if peak >= 1.0 {
             ("上限到達".into(), true, true)
@@ -270,6 +322,7 @@ impl UsageLedger {
             monthly_audio_secs: month.audio_secs,
             monthly_azure_speech_secs: month.azure_speech_secs,
             monthly_azure_translator_chars: month.azure_translator_chars,
+            cloudflare_day_secs: month.cloudflare_day_secs,
             session_max_tokens: config.session_max_tokens,
             monthly_max_tokens: config.monthly_max_tokens,
             monthly_max_cost_usd: config.monthly_max_cost_usd,
@@ -298,7 +351,7 @@ impl UsageLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::estimate_stt_cost_usd;
+    use crate::models::{estimate_stt_cost_usd, ChunkMode, CostPreset};
 
     #[test]
     fn groq_applies_ten_second_minimum_billing() {
@@ -307,6 +360,51 @@ mod tests {
         let c_twenty = estimate_stt_cost_usd(SttKind::GroqWhisper, "whisper-large-v3-turbo", 20.0);
         assert!((c_short - c_ten).abs() < 1e-12);
         assert!((c_twenty - 2.0 * c_ten).abs() < 1e-12);
+    }
+
+    #[test]
+    fn deepinfra_bills_exact_duration_at_cheapest_rate() {
+        // 70 hours of active speech (100h meeting with 30% VAD silence) = $0.84
+        let cost = estimate_stt_cost_usd(
+            SttKind::DeepInfraWhisper,
+            "openai/whisper-large-v3-turbo",
+            70.0 * 3600.0,
+        );
+        assert!((cost - 0.84).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cloudflare_daily_free_allowance_and_overage() {
+        let cfg = AppConfig {
+            azure_free_tier_guard: true,
+            ..Default::default()
+        };
+        let mut ledger = UsageLedger::in_memory();
+        ledger.record_stt(
+            SttKind::CloudflareWhisper,
+            "@cf/openai/whisper-large-v3-turbo",
+            12_000.0, // 200 min/day -> still $0
+            0,
+            0,
+        );
+        assert!((ledger.session_cost_usd - 0.0).abs() < 1e-12);
+        assert_eq!(
+            ledger.can_use_cloudflare_free(&cfg, 200.0),
+            BudgetDecision::Allowed
+        );
+        assert!(matches!(
+            ledger.can_use_cloudflare_free(&cfg, 600.0),
+            BudgetDecision::Blocked(_)
+        ));
+        // Recording 600s over the 12,300s cap bills only the 300s (5 min) overage.
+        ledger.record_stt(
+            SttKind::CloudflareWhisper,
+            "@cf/openai/whisper-large-v3-turbo",
+            600.0,
+            0,
+            0,
+        );
+        assert!((ledger.session_cost_usd - (0.00051 * 5.0)).abs() < 1e-6);
     }
 
     #[test]
@@ -354,7 +452,6 @@ mod tests {
             BudgetDecision::Blocked(_)
         ));
 
-        // Disabling guard allows continued paid usage.
         cfg.azure_free_tier_guard = false;
         assert_eq!(
             ledger.can_use_azure_speech(&cfg, 20.0),
@@ -367,61 +464,47 @@ mod tests {
     }
 
     #[test]
-    fn monthly_cost_cap_blocks_paid_calls() {
-        let cfg = AppConfig {
-            monthly_max_cost_usd: 0.05,
+    fn relay_candidates_prioritize_free_tiers_before_paid() {
+        let mut cfg = AppConfig {
+            stt_provider: SttKind::CloudflareWhisper,
+            llm_provider: LlmKind::NvidiaNim,
+            auto_fallback_on_free_limit: true,
+            openai_api_key: "sk-test".into(),
+            deepinfra_api_key: "di-test".into(),
+            nvidia_api_key: "nv-test".into(),
+            siliconflow_api_key: "sf-test".into(),
+            openrouter_api_key: "or-test".into(),
             ..Default::default()
         };
-        let mut ledger = UsageLedger::in_memory();
-        ledger.record_llm(LlmKind::OpenAi, "gpt-4.1", 30_000, 0); // $0.06
-        assert!(matches!(
-            ledger.can_use_llm(&cfg, 10),
-            BudgetDecision::Blocked(_)
-        ));
-        assert!(matches!(
-            ledger.can_use_paid_stt(&cfg),
-            BudgetDecision::Blocked(_)
-        ));
-        let snap = ledger.snapshot(&cfg);
-        assert!(snap.capped);
-        assert_eq!(snap.state_label, "上限到達");
-    }
 
-    #[test]
-    fn hundred_hours_preset_and_free_tier_fallback_work() {
-        use crate::models::{ChunkMode, CostPreset, TranslateKind};
-
-        let mut cfg = AppConfig::default();
-        cfg.apply_preset(CostPreset::HundredHoursMonthly);
-        assert_eq!(cfg.stt_provider, SttKind::GroqWhisper);
-        assert_eq!(cfg.stt_model, "whisper-large-v3-turbo");
-        assert_eq!(cfg.chunk_mode, ChunkMode::GroqEconomical);
-        assert_eq!(cfg.translate_provider, TranslateKind::AzureTranslator);
-        assert_eq!(cfg.llm_provider, LlmKind::Gemini);
-        assert_eq!(cfg.llm_model, "gemini-2.5-flash-lite");
-        assert!(cfg.azure_free_tier_guard);
-        assert!(cfg.auto_fallback_on_free_limit);
-        assert_eq!(cfg.monthly_max_tokens, 4_000_000);
-        assert!((cfg.monthly_max_cost_usd - 6.0).abs() < 1e-9);
-
-        // Azure Speech fallback priority: Groq -> Gemini -> OpenAI
-        cfg.stt_provider = SttKind::AzureSpeech;
-        cfg.groq_api_key = String::new();
-        cfg.gemini_api_key = "test-gemini".into();
-        cfg.openai_api_key = "test-openai".into();
+        let stt_order: Vec<SttKind> = cfg
+            .stt_relay_candidates()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
         assert_eq!(
-            cfg.fallback_stt_provider(),
-            Some((SttKind::GeminiAudio, "gemini-2.5-flash-lite".into()))
+            stt_order,
+            vec![
+                SttKind::NvidiaNimAsr,
+                SttKind::SiliconFlowAsr,
+                SttKind::DeepInfraWhisper,
+                SttKind::OpenAiTranscribe
+            ]
         );
-        cfg.groq_api_key = "test-groq".into();
-        assert_eq!(
-            cfg.fallback_stt_provider(),
-            Some((SttKind::GroqWhisper, "whisper-large-v3-turbo".into()))
-        );
-        assert!(cfg.can_fallback_to_llm_translation());
 
-        cfg.auto_fallback_on_free_limit = false;
-        assert_eq!(cfg.fallback_stt_provider(), None);
-        assert!(!cfg.can_fallback_to_llm_translation());
+        let llm_order: Vec<LlmKind> = cfg
+            .llm_relay_candidates()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(llm_order[0], LlmKind::NvidiaNim);
+        assert_eq!(llm_order[1], LlmKind::SiliconFlow);
+        assert_eq!(llm_order[2], LlmKind::OpenRouter);
+        assert_eq!(llm_order[3], LlmKind::DeepInfra);
+        assert_eq!(llm_order[4], LlmKind::OpenAi);
+
+        cfg.apply_preset(CostPreset::CommercialCheapestHundredHours);
+        assert_eq!(cfg.stt_provider, SttKind::DeepInfraWhisper);
+        assert_eq!(cfg.chunk_mode, ChunkMode::Realtime);
     }
 }

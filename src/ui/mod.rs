@@ -368,9 +368,10 @@ pub fn build_app(app: &adw::Application, demo_mode: bool) {
                 snap.state_label
             );
             let tooltip = format!(
-                "月間音声: {month_hours:.2} 時間\n月間トークン: {} / {}\nAzure Speech F0 使用量: {:.1} / 290.0 分\nAzure Translator F0 使用量: {} / 1,950,000 文字",
+                "月間音声: {month_hours:.2} 時間\n月間トークン: {} / {}\nCloudflare 本日無料枠: {:.1} / 205.0 分\nAzure Speech F0 使用量: {:.1} / 290.0 分\nAzure Translator F0 使用量: {} / 1,950,000 文字",
                 snap.monthly_tokens,
                 snap.monthly_max_tokens,
+                snap.cloudflare_day_secs / 60.0,
                 snap.monthly_azure_speech_secs / 60.0,
                 snap.monthly_azure_translator_chars
             );

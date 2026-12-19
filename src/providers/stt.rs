@@ -12,6 +12,37 @@ pub struct SttResult {
     pub gemini_output_tokens: u64,
 }
 
+pub fn is_rate_limit_or_quota_error(msg: &str) -> bool {
+    let lower = msg.to_lowercase();
+    lower.contains("(429)")
+        || lower.contains("(402)")
+        || lower.contains("429 too many")
+        || lower.contains("rate limit")
+        || lower.contains("quota")
+        || lower.contains("neurons")
+        || lower.contains("exceeded")
+        || lower.contains("too many requests")
+        || lower.contains("insufficient_quota")
+}
+
+/// Strips FunAudioLLM/SenseVoiceSmall metadata tags such as `<|ja|><|NEUTRAL|><|Speech|>`.
+pub fn strip_sensevoice_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find("<|") {
+        out.push_str(&rest[..start]);
+        if let Some(end) = rest[start..].find("|>") {
+            rest = &rest[start + end + 2..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
 pub async fn transcribe_chunk(
     client: &reqwest::Client,
     config: &AppConfig,
@@ -19,6 +50,84 @@ pub async fn transcribe_chunk(
     avg_rms: f32,
 ) -> Result<SttResult> {
     let mut res = match config.stt_provider {
+        SttKind::CloudflareWhisper => transcribe_cloudflare(client, config, wav_bytes).await?,
+        SttKind::DeepInfraWhisper => {
+            let key = config.effective_deepinfra_key();
+            if key.is_empty() {
+                bail!("DEEPINFRA_API_KEY が未設定です");
+            }
+            transcribe_openai_compatible(
+                client,
+                "https://api.deepinfra.com/v1/openai/audio/transcriptions",
+                Some(&key),
+                &config.stt_model,
+                &config.source_lang,
+                wav_bytes,
+            )
+            .await?
+        }
+        SttKind::NvidiaNimAsr => {
+            let key = config.effective_nvidia_key();
+            if key.is_empty() {
+                bail!("NVIDIA_API_KEY が未設定です（build.nvidia.com の無料キーを入力してください）");
+            }
+            transcribe_openai_compatible(
+                client,
+                &config.effective_nvidia_asr_url(),
+                Some(&key),
+                &config.stt_model,
+                &config.source_lang,
+                wav_bytes,
+            )
+            .await?
+        }
+        SttKind::SiliconFlowAsr => {
+            let key = config.effective_siliconflow_key();
+            if key.is_empty() {
+                bail!("SILICONFLOW_API_KEY が未設定です");
+            }
+            let mut r = transcribe_openai_compatible(
+                client,
+                "https://api.siliconflow.com/v1/audio/transcriptions",
+                Some(&key),
+                &config.stt_model,
+                &config.source_lang,
+                wav_bytes,
+            )
+            .await?;
+            r.text = strip_sensevoice_tags(&r.text);
+            r
+        }
+        SttKind::FireworksWhisper => {
+            let key = config.effective_fireworks_key();
+            if key.is_empty() {
+                bail!("FIREWORKS_API_KEY が未設定です");
+            }
+            transcribe_openai_compatible(
+                client,
+                "https://api.fireworks.ai/inference/v1/audio/transcriptions",
+                Some(&key),
+                &config.stt_model,
+                &config.source_lang,
+                wav_bytes,
+            )
+            .await?
+        }
+        SttKind::MistralVoxtral => {
+            let key = config.effective_mistral_key();
+            if key.is_empty() {
+                bail!("MISTRAL_API_KEY が未設定です");
+            }
+            transcribe_openai_compatible(
+                client,
+                "https://api.mistral.ai/v1/audio/transcriptions",
+                Some(&key),
+                &config.stt_model,
+                &config.source_lang,
+                wav_bytes,
+            )
+            .await?
+        }
         SttKind::GroqWhisper => {
             let key = config.effective_groq_key();
             if key.is_empty() {
@@ -78,6 +187,55 @@ pub async fn transcribe_chunk(
     Ok(res)
 }
 
+async fn transcribe_cloudflare(
+    client: &reqwest::Client,
+    config: &AppConfig,
+    wav_bytes: Vec<u8>,
+) -> Result<SttResult> {
+    let token = config.effective_cloudflare_token();
+    let account_id = config.effective_cloudflare_account_id();
+    if token.is_empty() || account_id.is_empty() {
+        bail!("CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID が未設定です");
+    }
+    let model = if config.stt_model.trim().is_empty() {
+        SttKind::CloudflareWhisper.default_model()
+    } else {
+        config.stt_model.trim()
+    };
+    let url = format!("https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}");
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&wav_bytes);
+    let mut payload = json!({ "audio": b64 });
+    if !config.source_lang.trim().is_empty() && config.source_lang != "auto" {
+        payload["language"] = json!(config.source_lang.trim());
+    }
+
+    let resp = client
+        .post(&url)
+        .bearer_auth(token)
+        .json(&payload)
+        .send()
+        .await
+        .context("Cloudflare Workers AI リクエストに失敗しました")?;
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!("Cloudflare AI エラー ({status}): {}", truncate(&body, 280));
+    }
+
+    let val: Value =
+        serde_json::from_str(&body).context("Cloudflare AI JSON 解析に失敗しました")?;
+    let text = val
+        .pointer("/result/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    Ok(SttResult {
+        text,
+        gemini_input_tokens: 0,
+        gemini_output_tokens: 0,
+    })
+}
+
 async fn transcribe_openai_compatible(
     client: &reqwest::Client,
     url: &str,
@@ -103,7 +261,10 @@ async fn transcribe_openai_compatible(
         req = req.bearer_auth(key);
     }
 
-    let resp = req.send().await.context("STT API リクエストに失敗しました")?;
+    let resp = req
+        .send()
+        .await
+        .context("STT API リクエストに失敗しました")?;
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
@@ -139,7 +300,9 @@ async fn transcribe_deepgram(
     };
 
     let url = if config.source_lang.trim().is_empty() || config.source_lang == "auto" {
-        format!("https://api.deepgram.com/v1/listen?model={model}&smart_format=true&detect_language=true")
+        format!(
+            "https://api.deepgram.com/v1/listen?model={model}&smart_format=true&detect_language=true"
+        )
     } else {
         format!(
             "https://api.deepgram.com/v1/listen?model={model}&smart_format=true&language={}",
@@ -330,4 +493,34 @@ fn truncate(s: &str, max_chars: usize) -> String {
         out.push_str("...");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_sensevoice_metadata_tags() {
+        assert_eq!(
+            strip_sensevoice_tags("<|ja|><|NEUTRAL|><|Speech|>こんにちは世界"),
+            "こんにちは世界"
+        );
+        assert_eq!(strip_sensevoice_tags("Plain text"), "Plain text");
+    }
+
+    #[test]
+    fn detects_rate_limit_and_quota_errors() {
+        assert!(is_rate_limit_or_quota_error(
+            "STT API エラー (429 Too Many Requests): rate limit"
+        ));
+        assert!(is_rate_limit_or_quota_error(
+            "Cloudflare AI エラー (429): daily neurons exceeded"
+        ));
+        assert!(is_rate_limit_or_quota_error(
+            "OpenAI エラー (402): insufficient_quota"
+        ));
+        assert!(!is_rate_limit_or_quota_error(
+            "STT API エラー (400 Bad Request): invalid audio"
+        ));
+    }
 }

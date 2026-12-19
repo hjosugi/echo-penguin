@@ -48,6 +48,146 @@ pub async fn complete_chat(
             )
             .await
         }
+        LlmKind::NvidiaNim => {
+            let key = config.effective_nvidia_key();
+            if key.is_empty() {
+                bail!("NVIDIA_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                false,
+            )
+            .await
+        }
+        LlmKind::DeepInfra => {
+            let key = config.effective_deepinfra_key();
+            if key.is_empty() {
+                bail!("DEEPINFRA_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                json_mode,
+            )
+            .await
+        }
+        LlmKind::SiliconFlow => {
+            let key = config.effective_siliconflow_key();
+            if key.is_empty() {
+                bail!("SILICONFLOW_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://api.siliconflow.com/v1/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                false,
+            )
+            .await
+        }
+        LlmKind::SambaNova => {
+            let key = config.effective_sambanova_key();
+            if key.is_empty() {
+                bail!("SAMBANOVA_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://api.sambanova.ai/v1/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                false,
+            )
+            .await
+        }
+        LlmKind::Cerebras => {
+            let key = config.effective_cerebras_key();
+            if key.is_empty() {
+                bail!("CEREBRAS_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://api.cerebras.ai/v1/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                false,
+            )
+            .await
+        }
+        LlmKind::OpenRouter => {
+            let key = config.effective_openrouter_key();
+            if key.is_empty() {
+                bail!("OPENROUTER_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://openrouter.ai/api/v1/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                false,
+            )
+            .await
+        }
+        LlmKind::CloudflareAi => {
+            let token = config.effective_cloudflare_token();
+            let account = config.effective_cloudflare_account_id();
+            if token.is_empty() || account.is_empty() {
+                bail!("CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID が未設定です");
+            }
+            let url = format!(
+                "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions"
+            );
+            complete_openai_compat(
+                client,
+                &url,
+                Some(&token),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                false,
+            )
+            .await
+        }
+        LlmKind::Mistral => {
+            let key = config.effective_mistral_key();
+            if key.is_empty() {
+                bail!("MISTRAL_API_KEY が未設定です");
+            }
+            complete_openai_compat(
+                client,
+                "https://api.mistral.ai/v1/chat/completions",
+                Some(&key),
+                &config.llm_model,
+                system_prompt,
+                user_prompt,
+                max_output_tokens,
+                json_mode,
+            )
+            .await
+        }
         LlmKind::Groq => {
             let key = config.effective_groq_key();
             if key.is_empty() {

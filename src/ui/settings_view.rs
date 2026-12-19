@@ -42,14 +42,16 @@ pub fn build_settings_page(
     preset_flow.set_column_spacing(8);
     preset_flow.set_row_spacing(8);
 
-    let btn_100h = Button::with_label("月100時間・最安（約$3〜$4.5/月）");
-    let btn_free = Button::with_label("無料枠優先（Azure F0 + Gemini）");
-    let btn_cheap = Button::with_label("最安実用 約$0.04/h（Groq + Azure翻訳）");
+    let btn_free_100h = Button::with_label("月100時間・完全無料リレー ($0)");
+    let btn_di_100h = Button::with_label("月100時間・商用最安 DeepInfra (約$0.9/月)");
+    let btn_nvidia = Button::with_label("NVIDIA NIM 無料枠 ($0)");
+    let btn_groq_100h = Button::with_label("月100時間・Groq (約$3〜$4.5/月)");
     let btn_openai = Button::with_label("OpenAI 統一（mini-transcribe + nano）");
     let btn_local = Button::with_label("ローカル完全無料（whisper.cpp + Ollama）");
-    preset_flow.insert(&btn_100h, -1);
-    preset_flow.insert(&btn_free, -1);
-    preset_flow.insert(&btn_cheap, -1);
+    preset_flow.insert(&btn_free_100h, -1);
+    preset_flow.insert(&btn_di_100h, -1);
+    preset_flow.insert(&btn_nvidia, -1);
+    preset_flow.insert(&btn_groq_100h, -1);
     preset_flow.insert(&btn_openai, -1);
     preset_flow.insert(&btn_local, -1);
     preset_sec.append(&preset_flow);
@@ -141,6 +143,16 @@ pub fn build_settings_page(
     azure_speech_region.set_placeholder_text(Some("japaneast"));
     add_row(&stt_grid, 3, "Azure Speech リージョン", &azure_speech_region);
 
+    let nvidia_asr_url = Entry::new();
+    nvidia_asr_url.set_text(&cfg0.nvidia_asr_url);
+    nvidia_asr_url.set_placeholder_text(Some("https://integrate.api.nvidia.com/v1/audio/transcriptions"));
+    add_row(&stt_grid, 4, "NVIDIA NIM ASR URL", &nvidia_asr_url);
+
+    let cf_account_id = Entry::new();
+    cf_account_id.set_text(&cfg0.cloudflare_account_id);
+    cf_account_id.set_placeholder_text(Some("Cloudflare Account ID（Workers AI用）"));
+    add_row(&stt_grid, 5, "Cloudflare Account ID", &cf_account_id);
+
     stt_sec.append(&stt_grid);
     outer.append(&stt_sec);
 
@@ -230,12 +242,21 @@ pub fn build_settings_page(
     // --- Section 6: API Keys ---
     let key_sec = section_box("API キー（空欄の場合は環境変数を参照）");
     key_sec.append(&body_note(
-        "保存先は ~/.config/echo-penguin/config.toml（権限 0600）です。環境変数 GROQ_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / DEEPGRAM_API_KEY / AZURE_SPEECH_KEY / AZURE_TRANSLATOR_KEY も利用できます。",
+        "保存先は ~/.config/echo-penguin/config.toml（権限 0600）です。複数設定しておくと、無料枠上限や HTTP 429 発生時に自動で「無料枠 → 商用最安」の順にリレーします。",
     ));
     let key_grid = form_grid();
 
-    let groq_key = pw_entry(&cfg0.groq_api_key);
+    let cf_token = pw_entry(&cfg0.cloudflare_api_token);
+    let nvidia_key = pw_entry(&cfg0.nvidia_api_key);
+    let deepinfra_key = pw_entry(&cfg0.deepinfra_api_key);
+    let siliconflow_key = pw_entry(&cfg0.siliconflow_api_key);
     let gemini_key = pw_entry(&cfg0.gemini_api_key);
+    let groq_key = pw_entry(&cfg0.groq_api_key);
+    let openrouter_key = pw_entry(&cfg0.openrouter_api_key);
+    let sambanova_key = pw_entry(&cfg0.sambanova_api_key);
+    let cerebras_key = pw_entry(&cfg0.cerebras_api_key);
+    let fireworks_key = pw_entry(&cfg0.fireworks_api_key);
+    let mistral_key = pw_entry(&cfg0.mistral_api_key);
     let openai_key = pw_entry(&cfg0.openai_api_key);
     let anthropic_key = pw_entry(&cfg0.anthropic_api_key);
     let deepgram_key = pw_entry(&cfg0.deepgram_api_key);
@@ -243,14 +264,23 @@ pub fn build_settings_page(
     let azure_tr_key = pw_entry(&cfg0.azure_translator_key);
     let custom_key = pw_entry(&cfg0.custom_api_key);
 
-    add_row(&key_grid, 0, "Groq API Key", &groq_key);
-    add_row(&key_grid, 1, "Gemini API Key", &gemini_key);
-    add_row(&key_grid, 2, "OpenAI API Key", &openai_key);
-    add_row(&key_grid, 3, "Anthropic API Key", &anthropic_key);
-    add_row(&key_grid, 4, "Deepgram API Key", &deepgram_key);
-    add_row(&key_grid, 5, "Azure Speech Key (旧Bing)", &azure_speech_key);
-    add_row(&key_grid, 6, "Azure Translator Key (旧Bing)", &azure_tr_key);
-    add_row(&key_grid, 7, "互換API Key（任意）", &custom_key);
+    add_row(&key_grid, 0, "Cloudflare API Token（毎日3.5h無料）", &cf_token);
+    add_row(&key_grid, 1, "NVIDIA NIM API Key（無料枠40RPM）", &nvidia_key);
+    add_row(&key_grid, 2, "DeepInfra API Key（商用最安 $0.012/h）", &deepinfra_key);
+    add_row(&key_grid, 3, "SiliconFlow API Key（常時無料）", &siliconflow_key);
+    add_row(&key_grid, 4, "Gemini API Key（無料枠あり）", &gemini_key);
+    add_row(&key_grid, 5, "Groq API Key（$0.04/h）", &groq_key);
+    add_row(&key_grid, 6, "OpenRouter API Key（:free対応）", &openrouter_key);
+    add_row(&key_grid, 7, "SambaNova API Key（無料枠）", &sambanova_key);
+    add_row(&key_grid, 8, "Cerebras API Key（無料枠）", &cerebras_key);
+    add_row(&key_grid, 9, "Fireworks AI API Key（$0.054/h）", &fireworks_key);
+    add_row(&key_grid, 10, "Mistral AI API Key（Voxtral等）", &mistral_key);
+    add_row(&key_grid, 11, "OpenAI API Key", &openai_key);
+    add_row(&key_grid, 12, "Anthropic API Key", &anthropic_key);
+    add_row(&key_grid, 13, "Deepgram API Key", &deepgram_key);
+    add_row(&key_grid, 14, "Azure Speech Key (旧Bing・月5h無料)", &azure_speech_key);
+    add_row(&key_grid, 15, "Azure Translator Key (旧Bing・月200万文字無料)", &azure_tr_key);
+    add_row(&key_grid, 16, "互換API Key（任意）", &custom_key);
 
     key_sec.append(&key_grid);
     outer.append(&key_sec);
@@ -293,13 +323,13 @@ pub fn build_settings_page(
     add_row(&cap_grid, 4, "上限到達時の動作", &cap_action_dd);
 
     let azure_guard_check = CheckButton::with_label(
-        "Azure 無料枠 (F0) 保護ガードを有効にする（Speech 4時間50分/月・Translator 195万文字/月で停止）",
+        "無料枠保護ガードを有効にする（Cloudflare 205分/日・Azure Speech 4h50m/月・Translator 195万文字/月）",
     );
     azure_guard_check.set_active(cfg0.azure_free_tier_guard);
     cap_grid.attach(&azure_guard_check, 0, 5, 2, 1);
 
     let auto_fallback_check = CheckButton::with_label(
-        "Azure無料枠の上限到達時に自動で最安エンジン（Groq / LLM翻訳）へリレーする",
+        "無料枠上限や HTTP 429 発生時に、設定済みの別エンジン（無料枠→商用最安）へ自動リレーする",
     );
     auto_fallback_check.set_active(cfg0.auto_fallback_on_free_limit);
     cap_grid.attach(&auto_fallback_check, 0, 6, 2, 1);
@@ -418,9 +448,10 @@ pub fn build_settings_page(
     };
 
     for (btn, preset, label) in [
-        (&btn_100h, CostPreset::HundredHoursMonthly, "月100時間・最安"),
-        (&btn_free, CostPreset::FreeTierFirst, "無料枠優先"),
-        (&btn_cheap, CostPreset::CheapestPractical, "最安実用"),
+        (&btn_free_100h, CostPreset::ZeroCostHundredHoursRelay, "月100時間・完全無料リレー"),
+        (&btn_di_100h, CostPreset::CommercialCheapestHundredHours, "月100時間・商用最安 DeepInfra"),
+        (&btn_nvidia, CostPreset::NvidiaFreeTier, "NVIDIA NIM 無料枠"),
+        (&btn_groq_100h, CostPreset::HundredHoursMonthly, "月100時間・Groq"),
         (&btn_openai, CostPreset::OpenAiUnified, "OpenAI統一"),
         (&btn_local, CostPreset::LocalZeroCost, "ローカル完全無料"),
     ] {
@@ -458,6 +489,8 @@ pub fn build_settings_page(
             cfg.stt_model = stt_model_entry.text().trim().to_string();
             cfg.stt_custom_url = stt_url_entry.text().trim().to_string();
             cfg.azure_speech_region = azure_speech_region.text().trim().to_string();
+            cfg.nvidia_asr_url = nvidia_asr_url.text().trim().to_string();
+            cfg.cloudflare_account_id = cf_account_id.text().trim().to_string();
 
             if let Some(&t) = TranslateKind::ALL.get(tr_dd.selected() as usize) {
                 cfg.translate_provider = t;
@@ -486,8 +519,17 @@ pub fn build_settings_page(
             cfg.llm_custom_base_url = llm_url_entry.text().trim().to_string();
             cfg.auto_summarize_on_stop = auto_sum_check.is_active();
 
-            cfg.groq_api_key = groq_key.text().trim().to_string();
+            cfg.cloudflare_api_token = cf_token.text().trim().to_string();
+            cfg.nvidia_api_key = nvidia_key.text().trim().to_string();
+            cfg.deepinfra_api_key = deepinfra_key.text().trim().to_string();
+            cfg.siliconflow_api_key = siliconflow_key.text().trim().to_string();
             cfg.gemini_api_key = gemini_key.text().trim().to_string();
+            cfg.groq_api_key = groq_key.text().trim().to_string();
+            cfg.openrouter_api_key = openrouter_key.text().trim().to_string();
+            cfg.sambanova_api_key = sambanova_key.text().trim().to_string();
+            cfg.cerebras_api_key = cerebras_key.text().trim().to_string();
+            cfg.fireworks_api_key = fireworks_key.text().trim().to_string();
+            cfg.mistral_api_key = mistral_key.text().trim().to_string();
             cfg.openai_api_key = openai_key.text().trim().to_string();
             cfg.anthropic_api_key = anthropic_key.text().trim().to_string();
             cfg.deepgram_api_key = deepgram_key.text().trim().to_string();

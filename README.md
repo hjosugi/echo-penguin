@@ -1,7 +1,7 @@
 # echo-penguin
 
 Linux（Wayland / GNOME 等）向けの超軽量ネイティブ **リアルタイム字幕・複数言語同時翻訳・文字起こし・要約** デスクトップアプリ（Rust + GTK4 / Libadwaita）です。  
-GPU 非搭載のノート PC でも軽く動作し（WebView 不使用・待機時 CPU ほぼ 0%）、**最安・無料枠優先** で API コストとトークン消費を厳格に制限できます。
+GPU 非搭載のノート PC でも軽く動作し（バイナリ約 4.9 MB・WebView 不使用・待機時ポーリングなし）、**無料枠ウォーターフォール自動リレー** と **商用最安 API** の両方で月 100 時間規模の運用を最小コストに抑えられます。
 
 ## 主な特徴
 
@@ -9,47 +9,39 @@ GPU 非搭載のノート PC でも軽く動作し（WebView 不使用・待機�
 - **マイク + PC 内部音声の同時キャプチャ & 0 トークン話者分離**:
   - PipeWire / PulseAudio の `@DEFAULT_SOURCE@` と `@DEFAULT_MONITOR@` を独立スレッドで取得し、追加 LLM なしで「自分 / 相手」を判定
 - **字幕ビュー & 独立フローティング字幕ウィンドウ**:
-  - Otter 風の文字起こし＋要約ワークスペースに加え、高コントラストな大型字幕ビューと、画面端へ置けるコンパクト字幕ウィンドウ（標準 / 大 / 特大）を搭載
+  - 文字起こし＋要約ワークスペースに加え、高コントラストな大型字幕ビューと、画面端へ置けるコンパクト字幕ウィンドウ（標準 / 大 / 特大）を搭載
+- **HTTP 429 / 無料枠上限 ウォーターフォール自動リレー（v0.3.0）**:
+  - 複数の API キーを登録しておくと、上限到達や `429 Too Many Requests` / `402` 発生時に自動で「**無料枠 → 商用最安**」の順に切り替えて字幕・翻訳を止めません
 - **複数言語の同時リアルタイム翻訳**:
-  - **Azure AI Translator（旧 Bing 翻訳）F0**: 月 **200 万文字まで無料**。1 回の HTTP リクエストで複数言語に同時翻訳し、**LLM トークン消費 0**
+  - **Azure AI Translator（旧 Bing 翻訳）F0**: 月 **200 万文字まで継続無料**。1 リクエストで複数言語に同時翻訳（LLM トークン消費 0）
   - **LLM 一括 JSON 翻訳**: 直前 1 行（最大 120 文字）のみを参照する O(1) 省トークン設計
-- **主要モデル全対応 & 最安プリセット**:
-  - STT: `Groq Whisper`（`whisper-large-v3-turbo` 約 $0.04/h）、`Azure AI Speech`（旧 Bing 音声・F0 月 **5 時間無料**）、`OpenAI`（`gpt-4o-mini-transcribe`）、`Deepgram`（`nova-3` / `nova-2`）、`Gemini Audio`、ローカル `whisper.cpp` 互換 API
-  - LLM（要約・翻訳）: `Google Gemini`、`OpenAI`、`Anthropic Claude`、`Groq`、OpenAI 互換（OpenRouter / DeepSeek / Qwen / Ollama 等）
-- **Groq 10 秒最低課金への最適化**:
-  - VAD（無音除去）により無音時は API 課金 $0。さらに「最安バッチ」モードでは発話チャンクを約 9.5〜12 秒までまとめ、Groq の 10 秒最低課金ペナルティを回避
+- **主要プロバイダ全対応**:
+  - STT: `Cloudflare Workers AI`、`DeepInfra`、`NVIDIA NIM`、`SiliconFlow`、`Groq`、`Fireworks AI`、`Azure AI Speech (F0)`、`Google Gemini Audio`、`Mistral Voxtral`、`OpenAI Audio`、`Deepgram`、ローカル `whisper.cpp`
+  - LLM（翻訳・要約）: `NVIDIA NIM`、`Google Gemini`、`DeepInfra`、`SiliconFlow`、`SambaNova`、`Cerebras`、`OpenRouter`、`Cloudflare Workers AI`、`Groq`、`Mistral`、`OpenAI`、`Anthropic Claude`、OpenAI 互換（Ollama 等）
 - **トークン・コスト・無料枠のハード上限**:
-  - 1 セッション上限トークン、月間上限トークン、月間概算コスト（USD）、要約入力上限トークン、**Azure F0 保護ガード**（Speech 4 時間 50 分/月・Translator 195 万文字/月で自動停止）
-  - 実績は `~/.local/share/echo-penguin/usage.json` に月別（`YYYY-MM`）で永続化
-- **ローカル & Google Drive 保存**:
-  - 録音中のクラッシュ対策として `segments.jsonl` を逐次追記
-  - 保存時に以下を出力: `subtitles.orig.{srt,vtt}`, `subtitles.<lang>.{srt,vtt}`, `subtitles.bilingual.{srt,vtt}`, `transcript.md`, `transcript.json`, `summary.md`（任意で `audio.wav`）
-  - `rclone copy` による Google Drive 同期（トークン失効 `invalid_grant` 時は `rclone config reconnect gdrive:` の案内を表示）
+  - 1 セッション上限トークン、月間上限トークン、月間概算 USD、要約入力上限、無料枠保護ガード（Cloudflare `205分/日`・Azure Speech `4時間50分/月`・Translator `195万文字/月`）
+- **ローカル & Google Drive (`rclone`) 保存**:
+  - `subtitles.orig.{srt,vtt}`, `subtitles.<lang>.{srt,vtt}`, `subtitles.bilingual.{srt,vtt}`, `transcript.md`, `transcript.json`, `summary.md`（任意で `audio.wav`）
+  - `rclone copy` 同期（`invalid_grant` 失効時は `rclone config reconnect gdrive:` を案内）
 
-## コスト・無料枠のおすすめ構成
+## 月 100 時間（6,000 分）徹底リサーチ比較（2026年12月時点）
 
-| プリセット | 音声認識 (STT) | 複数言語同時翻訳 | 要約用 LLM | 目安コスト |
+Otter.ai Business（6,000 分上限・多言語同時翻訳なし）は **$30 / 月** です。VAD で無音（約 30%）を除いた実発話 **70 時間/月**（連続発話 100 時間）を基準とした比較は以下の通りです。
+
+| 順位・構成 | 音声認識 (STT) | 多言語翻訳 + 100回要約 | 月額目安 | 用途・注意点 |
 | :--- | :--- | :--- | :--- | :--- |
-| **月100時間・最安** | Groq `whisper-large-v3-turbo`（10秒バッチ） | Azure Translator F0 → 超過時 LLM 自動リレー | Gemini 2.5 Flash-Lite | **約 $2.80〜$4.50 / 月** |
-| **無料枠優先** | Azure AI Speech (F0) → 超過時 Groq 等へ自動リレー | Azure AI Translator (F0) → 超過時 LLM 自動リレー | Gemini 2.5 Flash-Lite | **$0**（Speech 月5h・Translator 月200万文字まで） |
-| **最安実用** | Groq `whisper-large-v3-turbo`（10秒バッチ） | Azure AI Translator (F0) | Gemini 2.5 Flash-Lite | **約 $0.04 / 時間** |
-| **OpenAI 統一** | `gpt-4o-mini-transcribe` | LLM 一括 JSON (`gpt-4.1-nano`) | `gpt-4.1-nano` | **約 $0.18 / 時間** |
-| **ローカル完全無料** | `whisper.cpp` server | Ollama (`llama3.2` 等) | Ollama | **$0** |
+| **完全 $0 リレー（個人・開発向け）** | Cloudflare Workers AI `whisper-large-v3-turbo`（**毎日 10,000 Neurons ≈ 約 3.5h 無料**）→ 429時 NVIDIA NIM (`parakeet-tdt_ctc-0.6b-ja`) / SiliconFlow (`SenseVoiceSmall` 常時無料) | Azure Translator F0（月200万文字無料）→ 上限時 NVIDIA NIM `llama-3.3-70b-instruct`（~40 RPM 無料） / OpenRouter `:free` / SiliconFlow | **$0.00 / 月** | 規約上プロトタイピング・個人開発向け（学習利用可否に注意） |
+| **商用最安（業務利用OK）** | **DeepInfra** `openai/whisper-large-v3-turbo`（**$0.00020/分 = $0.012/h**・10秒丸めなし） | Azure Translator F0 → 超過時 Gemini 2.5 Flash-Lite / DeepInfra Qwen2.5 | **約 $0.90〜$1.70 / 月** | 商用利用・リアルタイム低遅延・価格すべて最強（Otter の約 1/20） |
+| **NVIDIA NIM 無料枠特化** | NVIDIA NIM `parakeet-tdt_ctc-0.6b-ja`（高速 FastConformer 日本語） | NVIDIA NIM `meta/llama-3.3-70b-instruct`（~40 RPM 無料） | **$0.00 / 月** | キー 1 個で高速 ASR + LLM（開発者無料枠） |
+| **Groq 実用構成** | Groq `whisper-large-v3-turbo`（$0.04/h・10秒最低課金 → 最安バッチ必須） | Azure Translator F0 → Gemini 2.5 Flash-Lite | **約 $2.80〜$4.50 / 月** | 爆速だが DeepInfra の約 3.3 倍 |
+| **Gemini 一本化** | Gemini 2.5 Flash-Lite Audio | Gemini 2.5 Flash-Lite | **約 $2.60〜$4.20 / 月** | キー 1 個で完結（AI Studio 無料枠はデータ学習に注意） |
+| **OpenAI 統一** | `gpt-4o-mini-transcribe`（約 $0.003/分） | `gpt-4.1-nano` | **約 $13〜$19 / 月** | 安定重視だが割高 |
+| **ローカル完全無料** | `whisper.cpp` server | Ollama | **$0.00 / 月** | GPU 非搭載 PC では遅延が大きめ |
+| 参考: **Otter.ai Business** | 6,000 分上限 | 多言語同時翻訳なし | **$30 / 月** | — |
 
-## 月 100 時間（6,000 分）使う場合のコスパ比較と推奨設定
-
-Otter.ai Business（6,000 分上限・多言語同時翻訳なし）は **$30 / 月** です。`echo-penguin` では VAD 無音除去＋Groq 10 秒バッチ＋Azure F0 無料枠からの自動リレーにより、同じ 100 時間でも大幅に安く運用できます。
-
-| 構成 | STT (100h) | 多言語同時翻訳 + 100回要約 | 月額目安 | 評価 |
-| :--- | :--- | :--- | :--- | :--- |
-| **1位: 月100時間・最安** (`Groq Turbo` + `Azure翻訳 F0` → `Gemini Flash-Lite` 自動リレー) | 約 $2.80〜$4.00 | 翻訳 $0〜$0.40 + 要約 約 $0.08 | **約 $2.80〜$4.50 / 月** | 精度・速度・価格のバランス最強 |
-| **2位: Gemini 2.5 Flash-Lite 一本化** | 約 $2.50〜$3.50（AI Studio 無料枠除く） | 約 $0.10〜$0.70 | **約 $2.60〜$4.20 / 月** | API キー 1 個だけで完結（最シンプル） |
-| **3位: OpenAI 統一** (`gpt-4o-mini-transcribe` + `gpt-4.1-nano`) | 約 $12〜$18 | 約 $0.50〜$1.00 | **約 $13〜$19 / 月** | 安定重視向け（Groq より割高） |
-| **4位: ローカル完全無料** (`whisper.cpp` + `Ollama`) | $0 | $0 | **$0** | GPU 非搭載 PC では遅延が大きめ |
-| 参考: **Otter.ai Business** | 6,000 分上限 | 多言語同時翻訳なし | **$30 / 月** | 約 7〜10 倍のコスト |
-
-> **Azure 無料枠（旧 Bing）の自動リレーについて**  
-> 昔の Bing Speech / Bing Translator API は現在 **Azure AI Speech** / **Azure AI Translator** に統合されており、**F0（Free）プラン** で Speech **月 5 時間無料**・Translator **月 200 万文字無料** が使えます。有料 S0/S1 に課金されると割高（Speech `$1.00/h`、Translator `$10/100万文字`）になるため、`v0.2.0` では F0 保護ガード到達時に自動で Groq / LLM 一括翻訳へリレーする仕組みを既定で有効にしています。
+### 落とし穴メモ（リサーチ結果）
+- **DeepL API Free は現在「月 50 万文字リセット」ではなく「1 回きり合計 100 万文字」** に移行しているため、継続的に毎月 **200 万文字無料** でリセットされる **Azure AI Translator (旧 Bing 翻訳) F0** の方が月 100 時間運用では圧倒的に有利です。
+- **Groq Whisper** は 1 リクエスト最低 10 秒課金があるため、`最安バッチ` モードで発話を連結しないと割高になります。**DeepInfra / Cloudflare / Fireworks** は実秒数ベースのため `リアルタイム優先` の低遅延送信でも無駄な課金が発生しません。
 
 ## ビルドと起動
 
@@ -58,9 +50,9 @@ Otter.ai Business（6,000 分上限・多言語同時翻訳なし）は **$30 / 
 [GitHub Releases](https://github.com/hjosugi/echo-penguin/releases) から `echo-penguin-v*-x86_64-unknown-linux-gnu.tar.gz` を展開し、バイナリを `~/.local/bin/`、デスクトップエントリを `~/.local/share/applications/` に配置するとアプリ一覧から起動できます。
 
 ```sh
-tar -xzf echo-penguin-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
-install -Dm755 echo-penguin-v0.2.0-x86_64-unknown-linux-gnu/echo-penguin ~/.local/bin/echo-penguin
-install -Dm644 echo-penguin-v0.2.0-x86_64-unknown-linux-gnu/io.github.hjosugi.echo-penguin.desktop ~/.local/share/applications/io.github.hjosugi.echo-penguin.desktop
+tar -xzf echo-penguin-v0.3.0-x86_64-unknown-linux-gnu.tar.gz
+install -Dm755 echo-penguin-v0.3.0-x86_64-unknown-linux-gnu/echo-penguin ~/.local/bin/echo-penguin
+install -Dm644 echo-penguin-v0.3.0-x86_64-unknown-linux-gnu/io.github.hjosugi.echo-penguin.desktop ~/.local/share/applications/io.github.hjosugi.echo-penguin.desktop
 ```
 
 ### ソースからビルド
@@ -75,11 +67,11 @@ cargo build --release --offline
 ```
 
 設定ファイルは `~/.config/echo-penguin/config.toml`（権限 `0600`）に保存されます。空欄の API キーは環境変数からも読み込みます:
-`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`, `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`, `AZURE_TRANSLATOR_KEY`, `AZURE_TRANSLATOR_REGION`。
+`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NVIDIA_API_KEY`, `DEEPINFRA_API_KEY`, `SILICONFLOW_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `MISTRAL_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`, `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`, `AZURE_TRANSLATOR_KEY`, `AZURE_TRANSLATOR_REGION`。
 
 ## Google Drive 同期（rclone）
 
-事前に `rclone` でリモート（既定名 `gdrive`）を設定しておきます。トークン失効時（OAuth Testing モードでは 7 日で失効）は以下で再認証できます。
+事前に `rclone` でリモート（既定名 `gdrive`）を設定しておきます。トークン失効時は以下で再認証できます。
 
 ```sh
 rclone config reconnect gdrive:

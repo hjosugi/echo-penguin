@@ -96,42 +96,72 @@ impl ChunkMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SttKind {
     #[default]
+    CloudflareWhisper,
+    DeepInfraWhisper,
+    NvidiaNimAsr,
+    SiliconFlowAsr,
     GroqWhisper,
+    FireworksWhisper,
     AzureSpeech,
+    GeminiAudio,
+    MistralVoxtral,
     OpenAiTranscribe,
     Deepgram,
-    GeminiAudio,
     WhisperCppLocal,
 }
 
 impl SttKind {
     pub const ALL: &'static [SttKind] = &[
+        SttKind::CloudflareWhisper,
+        SttKind::DeepInfraWhisper,
+        SttKind::NvidiaNimAsr,
+        SttKind::SiliconFlowAsr,
         SttKind::GroqWhisper,
+        SttKind::FireworksWhisper,
         SttKind::AzureSpeech,
+        SttKind::GeminiAudio,
+        SttKind::MistralVoxtral,
         SttKind::OpenAiTranscribe,
         SttKind::Deepgram,
-        SttKind::GeminiAudio,
         SttKind::WhisperCppLocal,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
-            SttKind::GroqWhisper => "Groq Whisper（$0.04/h・無料枠あり）",
-            SttKind::AzureSpeech => "Azure AI Speech（旧Bing・月5時間無料）",
-            SttKind::OpenAiTranscribe => "OpenAI Audio（gpt-4o-mini-transcribe）",
-            SttKind::Deepgram => "Deepgram（秒単位課金）",
-            SttKind::GeminiAudio => "Google Gemini Audio（無料枠あり）",
+            SttKind::CloudflareWhisper => {
+                "Cloudflare Workers AI（毎日約3.5h無料=月100h $0 / 超過$0.03/h）"
+            }
+            SttKind::DeepInfraWhisper => {
+                "DeepInfra Whisper（商用最安 $0.012/h・100h約$0.84・秒課金）"
+            }
+            SttKind::NvidiaNimAsr => {
+                "NVIDIA NIM ASR（開発者無料枠 ~40RPM $0・Parakeet日本語/Whisper）"
+            }
+            SttKind::SiliconFlowAsr => "SiliconFlow SenseVoiceSmall（常時無料 $0・高速多言語）",
+            SttKind::GroqWhisper => "Groq Whisper（無料枠あり / $0.04/h・10秒最低課金）",
+            SttKind::FireworksWhisper => "Fireworks AI Whisper（$0.054/h・秒課金）",
+            SttKind::AzureSpeech => "Azure AI Speech（旧Bing・月5時間無料 F0）",
+            SttKind::GeminiAudio => "Google Gemini Audio（AI Studio無料枠 / 約$0.035/h）",
+            SttKind::MistralVoxtral => "Mistral Voxtral（無料Experiment枠 / $0.21/h）",
+            SttKind::OpenAiTranscribe => "OpenAI Audio（gpt-4o-mini-transcribe・約$0.18/h）",
+            SttKind::Deepgram => "Deepgram（秒単位課金・約$0.26〜$0.31/h）",
             SttKind::WhisperCppLocal => "ローカル whisper.cpp / 互換API（無料）",
         }
     }
 
     pub fn default_model(self) -> &'static str {
         match self {
+            SttKind::CloudflareWhisper => "@cf/openai/whisper-large-v3-turbo",
+            SttKind::DeepInfraWhisper => "openai/whisper-large-v3-turbo",
+            SttKind::NvidiaNimAsr => "nvidia/parakeet-tdt_ctc-0.6b-ja",
+            SttKind::SiliconFlowAsr => "FunAudioLLM/SenseVoiceSmall",
             SttKind::GroqWhisper => "whisper-large-v3-turbo",
+            SttKind::FireworksWhisper => "whisper-v3-turbo",
             SttKind::AzureSpeech => "azure-f0-realtime",
+            SttKind::GeminiAudio => "gemini-2.5-flash-lite",
+            SttKind::MistralVoxtral => "voxtral-mini-latest",
             SttKind::OpenAiTranscribe => "gpt-4o-mini-transcribe",
             SttKind::Deepgram => "nova-3",
-            SttKind::GeminiAudio => "gemini-2.5-flash-lite",
             SttKind::WhisperCppLocal => "whisper-1",
         }
     }
@@ -164,38 +194,70 @@ impl TranslateKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum LlmKind {
     #[default]
+    NvidiaNim,
     Gemini,
+    DeepInfra,
+    SiliconFlow,
+    SambaNova,
+    Cerebras,
+    OpenRouter,
+    CloudflareAi,
+    Groq,
+    Mistral,
     OpenAi,
     Anthropic,
-    Groq,
     OpenAiCompatible,
 }
 
 impl LlmKind {
     pub const ALL: &'static [LlmKind] = &[
+        LlmKind::NvidiaNim,
         LlmKind::Gemini,
+        LlmKind::DeepInfra,
+        LlmKind::SiliconFlow,
+        LlmKind::SambaNova,
+        LlmKind::Cerebras,
+        LlmKind::OpenRouter,
+        LlmKind::CloudflareAi,
+        LlmKind::Groq,
+        LlmKind::Mistral,
         LlmKind::OpenAi,
         LlmKind::Anthropic,
-        LlmKind::Groq,
         LlmKind::OpenAiCompatible,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
-            LlmKind::Gemini => "Google Gemini（AI Studio 無料枠あり）",
+            LlmKind::NvidiaNim => "NVIDIA NIM（開発者無料枠 ~40RPM $0）",
+            LlmKind::Gemini => "Google Gemini（AI Studio無料枠 / Flash-Lite）",
+            LlmKind::DeepInfra => "DeepInfra（極安従量・STTとキー共通）",
+            LlmKind::SiliconFlow => "SiliconFlow（常時無料 Qwen2.5-7B $0）",
+            LlmKind::SambaNova => "SambaNova Cloud（カード不要無料枠・高速）",
+            LlmKind::Cerebras => "Cerebras（無料枠あり・超高速）",
+            LlmKind::OpenRouter => "OpenRouter（openrouter/free 無料ルーター対応）",
+            LlmKind::CloudflareAi => "Cloudflare Workers AI（毎日1万Neurons無料）",
+            LlmKind::Groq => "Groq（高速・無料枠あり）",
+            LlmKind::Mistral => "Mistral AI（Experiment無料枠あり）",
             LlmKind::OpenAi => "OpenAI",
             LlmKind::Anthropic => "Anthropic Claude",
-            LlmKind::Groq => "Groq（高速・無料枠あり）",
             LlmKind::OpenAiCompatible => "互換API（OpenRouter / DeepSeek / Ollama等）",
         }
     }
 
     pub fn default_model(self) -> &'static str {
         match self {
+            LlmKind::NvidiaNim => "meta/llama-3.3-70b-instruct",
             LlmKind::Gemini => "gemini-2.5-flash-lite",
+            LlmKind::DeepInfra => "Qwen/Qwen2.5-72B-Instruct",
+            LlmKind::SiliconFlow => "Qwen/Qwen2.5-7B-Instruct",
+            LlmKind::SambaNova => "Meta-Llama-3.3-70B-Instruct",
+            LlmKind::Cerebras => "llama-3.3-70b",
+            LlmKind::OpenRouter => "openrouter/free",
+            LlmKind::CloudflareAi => "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            LlmKind::Groq => "llama-3.1-8b-instant",
+            LlmKind::Mistral => "mistral-small-latest",
             LlmKind::OpenAi => "gpt-4.1-nano",
             LlmKind::Anthropic => "claude-haiku-4-5",
-            LlmKind::Groq => "llama-3.1-8b-instant",
             LlmKind::OpenAiCompatible => "llama3.2",
         }
     }
@@ -221,9 +283,10 @@ impl CapAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CostPreset {
+    ZeroCostHundredHoursRelay,
+    CommercialCheapestHundredHours,
+    NvidiaFreeTier,
     HundredHoursMonthly,
-    FreeTierFirst,
-    CheapestPractical,
     OpenAiUnified,
     LocalZeroCost,
 }
@@ -234,6 +297,24 @@ pub fn estimate_stt_cost_usd(kind: SttKind, model: &str, audio_secs: f64) -> f64
         return 0.0;
     }
     match kind {
+        SttKind::CloudflareWhisper => {
+            // Free daily quota (205 min/day) is accounted in UsageLedger::record_stt.
+            // Paid overage is ~$0.00051/min ($0.0306/h).
+            0.00051 * (audio_secs / 60.0)
+        }
+        SttKind::DeepInfraWhisper => {
+            // $0.00020/min = $0.012/h, no 10-second minimum rounding.
+            0.00020 * (audio_secs / 60.0)
+        }
+        SttKind::NvidiaNimAsr | SttKind::SiliconFlowAsr | SttKind::WhisperCppLocal => 0.0,
+        SttKind::FireworksWhisper => {
+            // $0.0009/min = $0.054/h, billed per audio duration.
+            0.0009 * (audio_secs / 60.0)
+        }
+        SttKind::MistralVoxtral => {
+            // Voxtral Mini Transcribe batch ~$0.0035/min.
+            0.0035 * (audio_secs / 60.0)
+        }
         SttKind::GroqWhisper => {
             // Groq bills a minimum of 10 seconds per audio request.
             let billed_secs = audio_secs.max(10.0);
@@ -245,8 +326,7 @@ pub fn estimate_stt_cost_usd(kind: SttKind, model: &str, audio_secs: f64) -> f64
             hourly * (billed_secs / 3600.0)
         }
         SttKind::AzureSpeech => {
-            // F0 is free up to 5h/month; guard stops before overage when enabled.
-            // Paid S0 fallback rate is ~$1.00/hour.
+            // F0 is free up to 5h/month; guard stops/relays before overage when enabled.
             0.0
         }
         SttKind::OpenAiTranscribe => {
@@ -269,7 +349,6 @@ pub fn estimate_stt_cost_usd(kind: SttKind, model: &str, audio_secs: f64) -> f64
             // Usually covered by token billing recorded separately.
             0.0
         }
-        SttKind::WhisperCppLocal => 0.0,
     }
 }
 
@@ -277,6 +356,27 @@ pub fn estimate_stt_cost_usd(kind: SttKind, model: &str, audio_secs: f64) -> f64
 pub fn llm_token_rates(kind: LlmKind, model: &str) -> (f64, f64) {
     let m = model.to_lowercase();
     match kind {
+        LlmKind::NvidiaNim
+        | LlmKind::SiliconFlow
+        | LlmKind::SambaNova
+        | LlmKind::Cerebras
+        | LlmKind::CloudflareAi
+        | LlmKind::OpenAiCompatible => (0.0, 0.0),
+        LlmKind::OpenRouter => {
+            if m.contains(":free") || m == "openrouter/free" {
+                (0.0, 0.0)
+            } else {
+                (0.15, 0.60)
+            }
+        }
+        LlmKind::DeepInfra => {
+            if m.contains("7b") || m.contains("8b") {
+                (0.04, 0.06)
+            } else {
+                (0.13, 0.40)
+            }
+        }
+        LlmKind::Mistral => (0.10, 0.30),
         LlmKind::Gemini => {
             if m.contains("flash-lite") {
                 (0.10, 0.40)
@@ -309,7 +409,6 @@ pub fn llm_token_rates(kind: LlmKind, model: &str) -> (f64, f64) {
                 (0.59, 0.79)
             }
         }
-        LlmKind::OpenAiCompatible => (0.0, 0.0),
     }
 }
 
@@ -373,6 +472,7 @@ pub struct BudgetSnapshot {
     pub monthly_audio_secs: f64,
     pub monthly_azure_speech_secs: f64,
     pub monthly_azure_translator_chars: u64,
+    pub cloudflare_day_secs: f64,
     pub session_max_tokens: u64,
     pub monthly_max_tokens: u64,
     pub monthly_max_cost_usd: f64,
