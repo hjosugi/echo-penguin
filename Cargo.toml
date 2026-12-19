@@ -1,0 +1,28 @@
+[package]
+name = "echo-penguin"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Lightweight native Linux real-time subtitle, multi-language translation, and meeting summary app built with Rust and GTK4/Libadwaita."
+repository = "https://github.com/hjosugi/echo-penguin"
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+gtk4 = { version = "0.9", features = ["v4_12"] }
+libadwaita = { version = "0.7", features = ["v1_5"] }
+libpulse-binding = "2.28"
+libpulse-simple-binding = "2.28"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "time", "sync"] }
+toml = "0.8"
+
+[profile.release]
+lto = "thin"
+strip = true
+opt-level = 2

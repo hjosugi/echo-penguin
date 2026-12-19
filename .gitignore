@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+*.env
+.env*
+config.toml
+usage.json
+segments.jsonl
+*.wav
+*.srt
+*.vtt
