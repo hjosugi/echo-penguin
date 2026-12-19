@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=echo-penguin
+Comment=Real-time subtitle, multi-language translation, and meeting summary
+Comment[ja]=リアルタイム字幕・複数言語同時翻訳・要約
+Exec=echo-penguin
+Icon=media-view-subtitles
+Terminal=false
+Categories=AudioVideo;Audio;Utility;GTK;
+StartupNotify=true

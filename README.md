@@ -40,6 +40,18 @@ GPU 非搭載のノート PC でも軽く動作し（WebView 不使用・待機�
 
 ## ビルドと起動
 
+### リリースバイナリの導入（Linux x86_64）
+
+[GitHub Releases](https://github.com/hjosugi/echo-penguin/releases) から `echo-penguin-v*-x86_64-unknown-linux-gnu.tar.gz` を展開し、バイナリを `~/.local/bin/`、デスクトップエントリを `~/.local/share/applications/` に配置するとアプリ一覧から起動できます。
+
+```sh
+tar -xzf echo-penguin-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+install -Dm755 echo-penguin-v0.1.0-x86_64-unknown-linux-gnu/echo-penguin ~/.local/bin/echo-penguin
+install -Dm644 echo-penguin-v0.1.0-x86_64-unknown-linux-gnu/io.github.hjosugi.echo-penguin.desktop ~/.local/share/applications/io.github.hjosugi.echo-penguin.desktop
+```
+
+### ソースからビルド
+
 必要なシステムライブラリ（Arch / CachyOS の例）: `gtk4`, `libadwaita`, `libpulse`, `pipewire-pulse`, `rclone`（Google Drive 同期時）。
 
 ```sh

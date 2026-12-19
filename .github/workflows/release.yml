@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libpulse-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Run self-test
+        run: ./target/release/echo-penguin --self-test
+
+      - name: Package release archive
+        run: |
+          PKG="echo-penguin-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu"
+          mkdir -p "${PKG}"
+          cp target/release/echo-penguin "${PKG}/"
+          cp README.md LICENSE "${PKG}/"
+          cp assets/io.github.hjosugi.echo-penguin.desktop "${PKG}/"
+          tar -czf "${PKG}.tar.gz" "${PKG}"
+          sha256sum "${PKG}.tar.gz" > SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PKG="echo-penguin-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu"
+          gh release create "${GITHUB_REF_NAME}" \
+            "${PKG}.tar.gz" \
+            "SHA256SUMS" \
+            --title "echo-penguin ${GITHUB_REF_NAME}" \
+            --notes "Initial release of echo-penguin: lightweight native Linux (Rust + GTK4/Libadwaita) real-time subtitle, multi-language simultaneous translation, and token-bounded meeting summary app."
